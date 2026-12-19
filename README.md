@@ -1,6 +1,6 @@
 # glen-mcp-opt
 
-An MCP server that lets an LLM turn optimization questions into models and solve them. The LLM writes the model as JSON; the server validates it, classifies it (LP, ILP, MILP, ...), solves it with [HiGHS](https://highs.dev), and returns results in a form the LLM can explain. Built for [GLEN](https://github.com/boettiger-lab/glen); works with any MCP client.
+An MCP server that lets an LLM turn optimization questions into models and solve them. The LLM writes the model as JSON; the server validates it, classifies it (LP, ILP, MILP, ...), solves it with [HiGHS](https://highs.dev) (or, for packing models such as non-overlapping project areas, the greedy rule that ForSys and Planscape use), and returns results in a form the LLM can explain. Built for [GLEN](https://github.com/boettiger-lab/glen); works with any MCP client.
 
 ## Tools
 

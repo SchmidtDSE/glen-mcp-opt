@@ -90,6 +90,29 @@ Approximations (ask the user first):
 | Nonlinear curve f(y), y in [0, U] | Piecewise-linear: split y into segments `y[k]` with `0 <= y[k] <= width[k]`, `y = sum(y[k])`, f ≈ `sum(slope[k] * y[k])` | Accuracy depends on the number of segments. Exact formulation without binaries only for concave f when maximizing (convex when minimizing). |
 | Too many units | Aggregate units (e.g. coarser regions) | Less spatial detail |
 
+### Project areas that may not overlap (ForSys, Planscape)
+
+Fuel-treatment planners pick project areas from candidates: each candidate is a patch of planning units (for example an H3 cell and its rings) with a score, chosen areas may not share a unit, and at most `n` are chosen. Write it with one binary per candidate and one row per overlapping pair. Get both sets from SQL so no rows pass through the conversation:
+
+```json
+"sets": {
+  "P": {"source": "sql", "query": "SELECT h3_h3_to_string(seed) FROM <candidates>"},
+  "E": {"source": "sql", "query": "SELECT h3_h3_to_string(a.seed), h3_h3_to_string(b.seed) FROM <candidates> a CROSS JOIN UNNEST(h3_grid_disk(a.seed, 2 * k)) AS r(nb) JOIN <candidates> b ON b.seed = r.nb WHERE a.seed < b.seed"}
+},
+"constraints": {
+  "count": "sum(x[p] for p in P) <= n",
+  "apart": {"expr": "x[p] + x[q] <= 1", "for": "p, q in E"}
+}
+```
+
+Two patches of radius `k` overlap exactly when their centers are at most `2k` steps apart. Do not write one row per unit as `sum(x[p] for p, u in C if u == h)`: the filter scans every pair for every unit and is far too slow at a few thousand candidates.
+
+Solvers for this model:
+
+- `solver: "greedy"` is the rule ForSys and Planscape use: the best area, then the best area that does not overlap those already chosen, and so on. It is fast and easy to explain, but not optimal. Its result has status `feasible` and a bound from the LP relaxation, which is loose for this formulation.
+- `solver: "highs"` (the default) finds the best set. On national-forest instances with 1,000–3,000 candidates it took 0.2–11 s.
+- When the user asks how good the ForSys answer is, solve both and compare totals and the areas chosen. In tests greedy was within about 1% for up to 20 areas and 3–8% short when 50–100 areas filled the landscape.
+
 Multiple objectives: optimize one and cap the others as constraints (ε-constraint); re-solve with different caps to show the trade-off. Or combine with weights the user agrees on.
 
 ## Results
@@ -100,6 +123,7 @@ Multiple objectives: optimize one and cap the others as constraints (ε-constrai
 | `time_limit` | Best found so far; `gap` = how far from the best possible (0.02 = within 2%) |
 | `infeasible` | Constraints conflict; `conflicting_constraints` lists a conflicting set when available |
 | `unbounded` | A constraint or bound is missing |
+| `feasible` | A heuristic solver's answer (e.g. `greedy`): valid but not proven best; `gap` bounds how far from the best |
 | `unsupported` | No available solver handles the model class |
 
 - `binding_constraints`: limits that hold the solution back. For LPs, `dual` = change in objective per unit increase of the constraint's right-hand side.
