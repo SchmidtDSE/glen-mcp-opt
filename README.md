@@ -10,6 +10,7 @@ An MCP server that lets an LLM turn optimization questions into models and solve
 | `check_model` | Validate a model: errors to fix, or class, size, solver support, and a readable summary |
 | `solve_model` | Solve: status, objective, variable values, binding constraints, duals (LP), gap (on timeout), conflicting constraints (infeasible) |
 | `list_solvers` | Available solvers and the model classes they handle |
+| `plan_projects` | Non-overlapping project areas from H3 planning units and a score query, as ForSys and Planscape choose them: greedy, best set (HiGHS), or both compared |
 
 Example spec (choose projects within a budget):
 

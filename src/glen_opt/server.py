@@ -12,7 +12,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import PlainTextResponse
 
-from . import solvers
+from . import projects, solvers
 from .model import Model, ModelErrors, build, eval_reports
 
 MAX_TIME_LIMIT = float(os.environ.get("MAX_TIME_LIMIT", 300))
@@ -207,6 +207,30 @@ async def check_model(spec: dict | str) -> str:
 async def solve_model(spec: dict | str, time_limit: float = 60, mip_gap: float | None = None,
                       solver: str | None = None) -> str:
     return _dump(await asyncio.to_thread(solve, spec, time_limit, mip_gap, solver))
+
+
+def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
+                       time_limit: float = 60) -> dict:
+    try:
+        return projects.plan(units_sql, n, k, method, budget, time_limit, solve=solve)
+    except projects.ProjectError as e:
+        return {"ok": False, "errors": [{"where": "plan_projects", "message": str(e)}]}
+
+
+@mcp.tool(description=(
+    "Choose non-overlapping project areas from planning units, as ForSys and Planscape do for fuel treatment. "
+    "units_sql: one SELECT returning a row per H3 planning unit (all one resolution) with columns `cell` "
+    "(H3 index, integer or string) and `score` (higher is better; NULL where treatment is not allowed), and "
+    "optionally `eligible` (boolean) and `cost`. Every eligible unit is the center of a candidate area: the unit "
+    "and its k rings (k=2 is 19 units), kept only when all of it is eligible; its score is the sum. "
+    "n: most areas to choose. method: 'greedy' (the ForSys rule: best area, then the best that does not overlap, "
+    "and so on; fast, not optimal), 'highs' (the best set), or 'compare' (both, with how far greedy falls short). "
+    "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with center lat/lng and acres. "
+    "Build the units and scores in SQL with the data tools first; ask the user for weights and n, never invent them."
+))
+async def plan_projects(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
+                        time_limit: float = 60) -> str:
+    return _dump(await asyncio.to_thread(plan_projects_sync, units_sql, n, k, method, budget, time_limit))
 
 
 @mcp.tool(description="List available solvers and the model classes each handles.")

@@ -10,7 +10,7 @@ pytestmark = pytest.mark.anyio
 
 async def test_tools_listed():
     names = {t.name for t in await mcp.list_tools()}
-    assert names == {"modeling_guide", "check_model", "solve_model", "list_solvers"}
+    assert names == {"modeling_guide", "check_model", "solve_model", "list_solvers", "plan_projects"}
 
 
 async def test_check_model_accepts_object_and_string():

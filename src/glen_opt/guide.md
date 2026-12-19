@@ -92,6 +92,8 @@ Approximations (ask the user first):
 
 ### Project areas that may not overlap (ForSys, Planscape)
 
+For H3 planning units with a score, call the `plan_projects` tool instead of writing this model: it builds the candidates and overlaps from one SQL query and solves with `greedy`, `highs` or both. Write the model yourself only when it needs constraints that tool lacks.
+
 Fuel-treatment planners pick project areas from candidates: each candidate is a patch of planning units (for example an H3 cell and its rings) with a score, chosen areas may not share a unit, and at most `n` are chosen. Write it with one binary per candidate and one row per overlapping pair. Get both sets from SQL so no rows pass through the conversation:
 
 ```json
