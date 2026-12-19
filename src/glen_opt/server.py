@@ -72,6 +72,11 @@ def _status_message(status: str, gap, has_solution: bool, sense) -> str:
             return (f"Stopped at the time limit. The best solution found is within {gap:.2%} "
                     "of the best possible objective.")
         return "Stopped at the time limit; the solution may not be optimal."
+    if status == "feasible":
+        if gap is not None:
+            return (f"Heuristic solution, not proven optimal: at most {gap:.2%} below the best possible "
+                    "objective (the LP bound).")
+        return "Heuristic solution, not proven optimal."
     if status == "infeasible":
         return "No solution satisfies all constraints."
     if status == "unbounded":
@@ -113,8 +118,8 @@ def solve(spec, time_limit: float = 60, mip_gap: float | None = None, solver: st
         if s.gap is not None and s.status != "optimal":
             out["bound"] = _value(s.bound, False)
             out["gap"] = round(s.gap, 6)
-        if not backend.global_optimal:
-            out["note"] = "Local solver: a better solution may exist."
+        if not backend.global_optimal and s.status != "optimal":
+            out["note"] = f"{backend.name} does not prove optimality: a better solution may exist."
         out.update(_variables(m, s.x))
         out.update(_binding(m, s.row_activity, s.row_dual))
         if m.reports:

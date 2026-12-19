@@ -1,6 +1,7 @@
 """Solver registry."""
 
 from .base import Solution, SolverBackend
+from .greedy import GreedyBackend
 from .highs import HighsBackend
 
 _REGISTRY: dict[str, SolverBackend] = {}
@@ -24,5 +25,6 @@ def get(name: str) -> SolverBackend | None:
 
 
 register(HighsBackend())
+register(GreedyBackend())  # after HiGHS, so HiGHS stays the default for ILP
 
 __all__ = ["Solution", "SolverBackend", "register", "available", "for_class", "get"]
