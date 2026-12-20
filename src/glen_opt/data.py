@@ -7,6 +7,9 @@ import os
 import duckdb
 
 MAX_ROWS = int(os.environ.get("MAX_SQL_ROWS", 500_000))
+# Per query. Several queries can run at once (see MAX_CONCURRENT in server.py).
+MEMORY_LIMIT = os.environ.get("DUCKDB_MEMORY_LIMIT", "2GB")
+THREADS = int(os.environ.get("DUCKDB_THREADS", 2))
 _CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
                "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem")
 
@@ -32,10 +35,14 @@ def _connect() -> duckdb.DuckDBPyConnection:
         )
     except duckdb.Error:
         pass  # httpfs unavailable; local queries still work
-    # Remote reads only. The CA bundle stays readable for HTTPS.
+    # S3 reads only, all to the one endpoint above. No http(s) URLs: the server must not fetch
+    # addresses a caller chooses, such as services inside the cluster. The CA bundle stays
+    # readable for an HTTPS S3 endpoint.
     cas = [p for p in _CA_BUNDLES if os.path.exists(p)]
     con.execute(f"SET allowed_paths=[{', '.join(repr(p) for p in cas)}]")
-    con.execute("SET allowed_directories=['s3://', 'https://', 'http://']")
+    con.execute("SET allowed_directories=['s3://']")
+    con.execute(f"SET memory_limit='{_q(MEMORY_LIMIT)}'")
+    con.execute(f"SET threads={THREADS}")
     con.execute("SET enable_external_access=false")
     con.execute("SET lock_configuration=true")
     return con

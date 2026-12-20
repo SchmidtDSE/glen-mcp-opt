@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import sys
 from importlib.resources import files
 
 from mcp.server.mcpserver import MCPServer
@@ -12,12 +13,26 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import PlainTextResponse
 
-from . import projects, solvers
+from . import auth, projects, solvers
 from .model import Model, ModelErrors, build, eval_reports
 
 MAX_TIME_LIMIT = float(os.environ.get("MAX_TIME_LIMIT", 300))
 MAX_VALUES = 500
 MAX_BINDING = 100
+# Solves and queries running at once in this process. A request beyond that is turned away at
+# once rather than queued, so a burst cannot pile up threads that run for MAX_TIME_LIMIT each.
+MAX_CONCURRENT = int(os.environ.get("MAX_CONCURRENT", 4))
+_slots = asyncio.Semaphore(MAX_CONCURRENT)
+BUSY = {"ok": False, "status": "busy",
+        "errors": [{"where": "server", "message": "The server is busy with other solves."}],
+        "next": "Wait a minute and try again."}
+
+
+async def _run(fn, *args) -> str:
+    if _slots.locked():
+        return _dump(BUSY)
+    async with _slots:
+        return _dump(await asyncio.to_thread(fn, *args))
 
 GUIDE = files("glen_opt").joinpath("guide.md").read_text()
 
@@ -198,7 +213,7 @@ async def modeling_guide() -> str:
     "spec: the model as a JSON object (see modeling_guide). " + SPEC_HINT
 ))
 async def check_model(spec: dict | str) -> str:
-    return _dump(await asyncio.to_thread(check, spec))
+    return await _run(check, spec)
 
 
 @mcp.tool(description=(
@@ -210,7 +225,7 @@ async def check_model(spec: dict | str) -> str:
 ))
 async def solve_model(spec: dict | str, time_limit: float = 60, mip_gap: float | None = None,
                       solver: str | None = None) -> str:
-    return _dump(await asyncio.to_thread(solve, spec, time_limit, mip_gap, solver))
+    return await _run(solve, spec, time_limit, mip_gap, solver)
 
 
 def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
@@ -241,8 +256,8 @@ def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy
 async def plan_projects(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
                         time_limit: float = 60, shape: str = "ring", area_units: int | None = None,
                         max_acres: float | None = None, max_cost: float | None = None) -> str:
-    return _dump(await asyncio.to_thread(plan_projects_sync, units_sql, n, k, method, budget, time_limit,
-                                         shape, area_units, max_acres, max_cost))
+    return await _run(plan_projects_sync, units_sql, n, k, method, budget, time_limit,
+                      shape, area_units, max_acres, max_cost)
 
 
 @mcp.tool(description="List available solvers and the model classes each handles.")
@@ -256,11 +271,18 @@ async def healthz(request):
     return PlainTextResponse("ok")
 
 
-def create_app():
+def create_app(tokens: dict[str, str] | None = None):
     app = mcp.streamable_http_app(
         stateless_http=True, json_response=True, host="0.0.0.0",
         transport_security=TransportSecuritySettings(enable_dns_rebinding_protection=False),
     )
+    tokens = auth.tokens_from_env() if tokens is None else tokens
+    if tokens:
+        app.add_middleware(auth.BearerAuth, tokens=tokens)
+        print(f"Auth enabled: {len(tokens)} token(s) ({', '.join(sorted(tokens))})", file=sys.stderr)
+    else:
+        print("Auth disabled (no MCP_AUTH_TOKENS_DIR)", file=sys.stderr)
+    # Added after auth, so it is outermost: preflight requests and 401s carry CORS headers.
     # GLEN calls MCP servers from the browser, so CORS is needed.
     app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"],
                        expose_headers=["mcp-session-id"])

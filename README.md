@@ -28,7 +28,7 @@ Example spec (choose projects within a budget):
 }
 ```
 
-Expressions are parsed against a whitelist; no code is executed. Sets and params can come from a DuckDB query over S3 Parquet (`{"source": "sql", "query": ...}`), so data rows never pass through the LLM. Full reference: [src/glen_opt/guide.md](src/glen_opt/guide.md).
+Expressions are parsed against a whitelist; no code is executed. Sets and params can come from a read-only DuckDB query over S3 Parquet (`{"source": "sql", "query": ...}`), so data rows never pass through the LLM. Full reference: [src/glen_opt/guide.md](src/glen_opt/guide.md).
 
 ## Run
 
@@ -52,7 +52,11 @@ Outside the NRP cluster, set `S3_DEFAULT_ENDPOINT=s3-west.nrp-nautilus.io` for S
 | `S3_DEFAULT_ENDPOINT` | `rook-ceph-rgw-nautiluss3.rook` | In-cluster NRP Ceph |
 | `MAX_TIME_LIMIT` | `300` | Seconds per solve |
 | `MAX_COLS`, `MAX_ROWS` | `500000` | Model size limits |
+| `MAX_SET` | `500000` | Members of a `range` set |
 | `MAX_SQL_ROWS` | `500000` | Rows per SQL source |
+| `MAX_CONCURRENT` | `4` | Solves and queries at once; more are told the server is busy |
+| `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `2GB`, `2` | Per SQL query |
+| `MCP_AUTH_TOKENS_DIR` | unset | Directory of bearer tokens, one file per caller; unset means no auth |
 
 ## Use with GLEN
 
@@ -72,6 +76,36 @@ Pushes to `main` build `ghcr.io/schmidtdse/glen-mcp-opt:main`.
 ```bash
 kubectl apply -f k8s/
 ```
+
+## Security
+
+The server runs SQL and models that callers write, so it is contained in several layers:
+
+- **SQL** is one read-only SELECT per source, run in an in-memory DuckDB with its configuration locked. It may read only `s3://` paths, all from the configured endpoint: no local files and no http(s) URLs, so a caller cannot make the server fetch an address of their choosing.
+- **Expressions** are parsed against a whitelist and evaluated without `eval`. Powers become floats once they are large, so they overflow instead of running for hours.
+- **Resources:** solves stop at `MAX_TIME_LIMIT`, models and sets have size limits, DuckDB has a memory limit, and at most `MAX_CONCURRENT` requests run at once per pod. HAProxy limits each client address to 10 requests a second and 20 connections.
+- **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
+- **Pod:** non-root, no privilege escalation, no capabilities and no service account token.
+
+### Token auth
+
+The server is open by default, because GLEN pages call it from the browser. To require a token, as geo-query does, create a Secret with one key per caller, mount it, and set `MCP_AUTH_TOKENS_DIR` to the mount path. Callers then send `Authorization: Bearer <token>`; `/healthz` stays open for the probes. If the directory is set but holds no tokens, the server refuses to start.
+
+```yaml
+          env:
+            - name: MCP_AUTH_TOKENS_DIR
+              value: /etc/mcp-tokens
+          volumeMounts:
+            - name: mcp-tokens
+              mountPath: /etc/mcp-tokens
+              readOnly: true
+      volumes:
+        - name: mcp-tokens
+          secret:
+            secretName: glen-mcp-opt-tokens
+```
+
+Turn it on only after the apps that use the server send the token from their nginx `/api/mcp` route, so it never reaches the browser.
 
 ## Evaluate
 

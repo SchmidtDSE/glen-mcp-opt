@@ -19,6 +19,7 @@ MAX_SPEC_BYTES = int(os.environ.get("MAX_SPEC_BYTES", 2_000_000))
 MAX_COLS = int(os.environ.get("MAX_COLS", 500_000))
 MAX_ROWS = int(os.environ.get("MAX_ROWS", 500_000))
 MAX_TERMS = int(os.environ.get("MAX_TERMS", 10_000_000))
+MAX_SET = int(os.environ.get("MAX_SET", 500_000))
 
 VAR_TYPES = ("continuous", "integer", "binary")
 
@@ -251,6 +252,8 @@ class _Builder:
             n = d["range"]
             if not isinstance(n, int) or n < 0:
                 raise SpecError(where, "`range` must be a non-negative integer")
+            if n > MAX_SET:
+                raise SpecError(where, f"`range` is larger than {MAX_SET}")
             raw = list(range(n))
         elif isinstance(d, dict) and d.get("source") == "sql":
             _, rows = self.sql(d, where)

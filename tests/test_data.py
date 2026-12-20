@@ -16,6 +16,9 @@ def test_select_values():
     ("SET threads=1", "exactly one SELECT"),
     ("COPY (SELECT 1) TO 'x.csv'", "exactly one SELECT"),
     ("SELECT nope FROM", "SQL error"),
+    # No caller-chosen URLs: only the configured S3 endpoint.
+    ("SELECT * FROM read_text('http://127.0.0.1:9/x')", "disabled by configuration"),
+    ("SELECT * FROM read_csv('https://example.org/x.csv')", "disabled by configuration"),
 ])
 def test_rejected(sql, fragment):
     with pytest.raises(ValueError, match=fragment):
@@ -37,3 +40,16 @@ def test_spec_with_sql_sources():
     }
     r = solve(spec)
     assert r["objective"] == 9  # b + c
+
+
+def test_huge_power_fails_fast():
+    r = solve({"variables": {"x": {}}, "objective": {"sense": "max", "expr": "x + 9**9**9"}})
+    assert not r["ok"]
+    r = solve({"variables": {"x": {"ub": 2 ** 3}}, "objective": {"sense": "max", "expr": "x"}})
+    assert r["objective"] == 8
+
+
+def test_huge_range_rejected():
+    r = solve({"sets": {"A": {"range": 10 ** 9}}, "variables": {"x": {"index": "A"}},
+               "objective": {"sense": "max", "expr": "sum(x[a] for a in A)"}})
+    assert not r["ok"] and "range" in r["errors"][0]["message"]

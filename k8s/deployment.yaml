@@ -13,6 +13,13 @@ spec:
       labels:
         app: glen-mcp-opt
     spec:
+      # The server needs no Kubernetes API access.
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -25,12 +32,24 @@ spec:
         - name: server
           image: ghcr.io/schmidtdse/glen-mcp-opt:main
           imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
           env:
             # In-cluster NRP Ceph endpoint (plain http); same data duckdb-mcp reads.
             - name: S3_DEFAULT_ENDPOINT
               value: "rook-ceph-rgw-nautiluss3.rook"
             - name: MAX_TIME_LIMIT
               value: "300"
+            # Solves and queries at once per pod; more are told the server is busy.
+            - name: MAX_CONCURRENT
+              value: "4"
+            # Per query, so at most 4 x 2GB of DuckDB within the 16Gi limit.
+            - name: DUCKDB_MEMORY_LIMIT
+              value: "2GB"
+            - name: DUCKDB_THREADS
+              value: "2"
           resources:
             requests:
               memory: 1Gi
