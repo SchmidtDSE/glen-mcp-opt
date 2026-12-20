@@ -94,6 +94,13 @@ Approximations (ask the user first):
 
 For H3 planning units with a score, call the `plan_projects` tool instead of writing this model: it builds the candidates and overlaps from one SQL query and solves with `greedy`, `highs` or both. Write the model yourself only when it needs constraints that tool lacks.
 
+`plan_projects` builds areas in one of two shapes:
+
+- `shape='ring'` (default): a unit and its `k` rings, all eligible. Every area is the same hexagon; draw one with `h3_grid_disk(seed, k)`.
+- `shape='grown'`: grown from each seed by adding the adjacent eligible unit with the highest score, as Planscape's Patchmax does, until a size limit (`area_units`, default the ring size for `k`; `max_acres`; optionally `max_cost` per area). Areas follow high-scoring ground, so each scores higher than a ring of the same size. Their irregular shapes leave gaps, though, so fewer of them may fit in a study area. Each area comes back with its `cells`; draw those, not a ring. Seeds that run out of eligible neighbours before the limit are dropped, and identical areas are kept once.
+
+When the user asks which shape is better for their area, run both with `method='compare'` and report the totals and how many areas each fits.
+
 Fuel-treatment planners pick project areas from candidates: each candidate is a patch of planning units (for example an H3 cell and its rings) with a score, chosen areas may not share a unit, and at most `n` are chosen. Write it with one binary per candidate and one row per overlapping pair. Get both sets from SQL so no rows pass through the conversation:
 
 ```json
