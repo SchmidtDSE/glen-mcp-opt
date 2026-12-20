@@ -312,7 +312,18 @@ class Evaluator:
                 raise NonlinearError(self.where, f"nonlinear term: {s}",
                                      "Powers of variables are nonlinear; consider a piecewise-linear "
                                      "approximation (see modeling_guide).")
-            return _num(a, self.where, s) ** e
+            base = _num(a, self.where, s)
+            # Exact integers only while small; otherwise floats, so a huge power overflows at once
+            # rather than growing an exact integer for hours (9**9**9).
+            if isinstance(base, int) and isinstance(e, int) and 0 <= e and abs(base).bit_length() * e <= 1024:
+                return base ** e
+            try:
+                r = float(base) ** float(e)
+            except (OverflowError, ZeroDivisionError) as err:
+                raise self.err(node, f"cannot evaluate ({err})") from None
+            if isinstance(r, complex) or math.isinf(r) or math.isnan(r):
+                raise self.err(node, "power is not a finite real number")
+            return r
         if isinstance(op, ast.Mod):
             return _num(a, self.where, s) % _num(b, self.where, s)
         raise self.err(node, "unsupported operator")

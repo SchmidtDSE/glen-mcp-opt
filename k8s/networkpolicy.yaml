@@ -1,0 +1,67 @@
+# Containment for glen-mcp-opt, which runs caller-supplied SQL and models.
+#
+# Ingress: only HAProxy (the public ingress), on the server port. GLEN pages call
+# https://glen-opt.nrp-nautilus.io/mcp from the browser, so that is the only way in.
+# Egress: cluster DNS, and http(s) to public addresses. Port 80 is for the internal
+# RGW (rook-ceph-rgw-nautiluss3.rook), where NRP Ceph is read: its pods use
+# hostNetwork, so after the Service address is translated the traffic goes to public
+# node IPs (NRP's advice, 2026-11-18; glen-ops#324). In-cluster services, private
+# ranges and link-local addresses (cloud metadata) are not reachable.
+#
+# Apply this with the Deployment:
+#
+#   kubectl apply -f k8s/
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: glen-mcp-opt-containment
+  namespace: schmidtdse
+spec:
+  podSelector:
+    matchLabels:
+      app: glen-mcp-opt
+  policyTypes:
+  - Ingress
+  - Egress
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: haproxy
+    ports:
+    - port: 8000
+      protocol: TCP
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - port: 53
+      protocol: UDP
+    - port: 53
+      protocol: TCP
+  - to:
+    - ipBlock:
+        cidr: 0.0.0.0/0
+        except:
+        - 10.0.0.0/8
+        - 172.16.0.0/12
+        - 192.168.0.0/16
+        - 100.64.0.0/10
+        - 169.254.0.0/16
+        - 127.0.0.0/8
+    - ipBlock:
+        cidr: ::/0
+        except:
+        - fc00::/7
+        - fe80::/10
+        - ::1/128
+    ports:
+    - port: 443
+      protocol: TCP
+    - port: 80
+      protocol: TCP

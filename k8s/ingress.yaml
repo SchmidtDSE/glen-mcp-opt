@@ -10,6 +10,9 @@ metadata:
     haproxy-ingress.github.io/cors-allow-headers: "Content-Type,Authorization,mcp-session-id,mcp-protocol-version"
     haproxy-ingress.github.io/cors-max-age: "86400"
     haproxy-ingress.github.io/balance-algorithm: leastconn
+    # Per client address. Solves are heavy, so these are lower than geo-query's 100/100.
+    haproxy-ingress.github.io/limit-rps: "10"
+    haproxy-ingress.github.io/limit-connections: "20"
     # Solves can run up to MAX_TIME_LIMIT (300 s) plus data loading.
     haproxy-ingress.github.io/timeout-client: "600s"
     haproxy-ingress.github.io/timeout-server: "600s"
@@ -24,8 +27,9 @@ spec:
     - host: glen-opt.nrp-nautilus.io
       http:
         paths:
-          - path: /
-            pathType: Prefix
+          # Only the MCP endpoint is public.
+          - path: /mcp
+            pathType: Exact
             backend:
               service:
                 name: glen-mcp-opt
