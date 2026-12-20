@@ -87,10 +87,14 @@ def _status_message(status: str, gap, has_solution: bool, sense) -> str:
 
 
 def solve(spec, time_limit: float = 60, mip_gap: float | None = None, solver: str | None = None) -> dict:
-    try:
-        m = build(spec)
-    except ModelErrors as e:
-        return _errors(e)
+    """Solve a spec, or a Model already compiled (as plan_projects builds for grown areas)."""
+    if isinstance(spec, Model):
+        m = spec
+    else:
+        try:
+            m = build(spec)
+        except ModelErrors as e:
+            return _errors(e)
     cls = m.model_class
     if solver:
         backend = solvers.get(solver)
@@ -210,9 +214,11 @@ async def solve_model(spec: dict | str, time_limit: float = 60, mip_gap: float |
 
 
 def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
-                       time_limit: float = 60) -> dict:
+                       time_limit: float = 60, shape: str = "ring", area_units: int | None = None,
+                       max_acres: float | None = None, max_cost: float | None = None) -> dict:
     try:
-        return projects.plan(units_sql, n, k, method, budget, time_limit, solve=solve)
+        return projects.plan(units_sql, n, k, method, budget, time_limit, solve=solve, shape=shape,
+                             area_units=area_units, max_acres=max_acres, max_cost=max_cost)
     except projects.ProjectError as e:
         return {"ok": False, "errors": [{"where": "plan_projects", "message": str(e)}]}
 
@@ -221,16 +227,22 @@ def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy
     "Choose non-overlapping project areas from planning units, as ForSys and Planscape do for fuel treatment. "
     "units_sql: one SELECT returning a row per H3 planning unit (all one resolution) with columns `cell` "
     "(H3 index, integer or string) and `score` (higher is better; NULL where treatment is not allowed), and "
-    "optionally `eligible` (boolean) and `cost`. Every eligible unit is the center of a candidate area: the unit "
-    "and its k rings (k=2 is 19 units), kept only when all of it is eligible; its score is the sum. "
+    "optionally `eligible` (boolean) and `cost`. Every eligible unit seeds a candidate area whose score is the sum "
+    "of its units. shape='ring' (default): the unit and its k rings (k=2 is 19 units), kept only when all of it "
+    "is eligible. shape='grown' (as Planscape's Patchmax): grown from the seed by adding the adjacent eligible unit "
+    "with the highest score until a size limit: area_units (default the ring size for k), max_acres, and "
+    "optionally max_cost per area (needs `cost`). Grown areas follow high-scoring ground and come back with "
+    "their `cells`. "
     "n: most areas to choose. method: 'greedy' (the ForSys rule: best area, then the best that does not overlap, "
     "and so on; fast, not optimal), 'highs' (the best set), or 'compare' (both, with how far greedy falls short). "
-    "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with center lat/lng and acres. "
+    "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with seed lat/lng and acres. "
     "Build the units and scores in SQL with the data tools first; ask the user for weights and n, never invent them."
 ))
 async def plan_projects(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
-                        time_limit: float = 60) -> str:
-    return _dump(await asyncio.to_thread(plan_projects_sync, units_sql, n, k, method, budget, time_limit))
+                        time_limit: float = 60, shape: str = "ring", area_units: int | None = None,
+                        max_acres: float | None = None, max_cost: float | None = None) -> str:
+    return _dump(await asyncio.to_thread(plan_projects_sync, units_sql, n, k, method, budget, time_limit,
+                                         shape, area_units, max_acres, max_cost))
 
 
 @mcp.tool(description="List available solvers and the model classes each handles.")
