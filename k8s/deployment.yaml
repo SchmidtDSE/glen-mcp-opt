@@ -30,8 +30,9 @@ spec:
                     values: ["us-west"]
       containers:
         - name: server
-          image: ghcr.io/schmidtdse/glen-mcp-opt:main
-          imagePullPolicy: Always
+          # Pinned by digest; the tag is the commit it was built from. See README, Deploy.
+          image: ghcr.io/schmidtdse/glen-mcp-opt:78a62cfddae97fead0e5f70e443ddf39161d29dd@sha256:744868d669417fe9d1ec19cc4bdd24f7e580514bcd6c3eb4bfcbf7558883c4ca
+          imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
