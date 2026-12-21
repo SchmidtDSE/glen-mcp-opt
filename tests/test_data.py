@@ -53,3 +53,12 @@ def test_huge_range_rejected():
     r = solve({"sets": {"A": {"range": 10 ** 9}}, "variables": {"x": {"index": "A"}},
                "objective": {"sense": "max", "expr": "sum(x[a] for a in A)"}})
     assert not r["ok"] and "range" in r["errors"][0]["message"]
+
+
+def test_spills_to_temp_dir_and_cleans_up(tmp_path, monkeypatch):
+    from glen_opt import data
+    monkeypatch.setattr(data, "MEMORY_LIMIT", "64MB")
+    monkeypatch.setattr(data, "TEMP_DIR", str(tmp_path / "duckdb"))
+    q = "SELECT count(*) FROM (SELECT DISTINCT i, i::VARCHAR || repeat('x', 50) s FROM range(3000000) t(i))"
+    assert run_query(q)[1] == [(3000000,)]
+    assert list((tmp_path / "duckdb").iterdir()) == []

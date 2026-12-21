@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import tempfile
+import uuid
 
 import duckdb
 
@@ -10,6 +12,10 @@ MAX_ROWS = int(os.environ.get("MAX_SQL_ROWS", 500_000))
 # Per query. Several queries can run at once (see MAX_CONCURRENT in server.py).
 MEMORY_LIMIT = os.environ.get("DUCKDB_MEMORY_LIMIT", "2GB")
 THREADS = int(os.environ.get("DUCKDB_THREADS", 2))
+# Where a query spills when it outgrows MEMORY_LIMIT, and how much it may spill. Each connection
+# gets its own subdirectory, which DuckDB removes when the connection closes.
+TEMP_DIR = os.environ.get("DUCKDB_TEMP_DIR") or os.path.join(tempfile.gettempdir(), "duckdb")
+MAX_TEMP = os.environ.get("DUCKDB_MAX_TEMP", "2GB")
 _CA_BUNDLES = ("/etc/ssl/certs/ca-certificates.crt", "/etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem",
                "/etc/pki/tls/certs/ca-bundle.crt", "/etc/ssl/ca-bundle.pem", "/etc/ssl/cert.pem")
 
@@ -43,6 +49,9 @@ def _connect() -> duckdb.DuckDBPyConnection:
     con.execute("SET allowed_directories=['s3://']")
     con.execute(f"SET memory_limit='{_q(MEMORY_LIMIT)}'")
     con.execute(f"SET threads={THREADS}")
+    os.makedirs(TEMP_DIR, exist_ok=True)
+    con.execute(f"SET temp_directory='{_q(os.path.join(TEMP_DIR, uuid.uuid4().hex))}'")
+    con.execute(f"SET max_temp_directory_size='{_q(MAX_TEMP)}'")
     con.execute("SET enable_external_access=false")
     con.execute("SET lock_configuration=true")
     return con

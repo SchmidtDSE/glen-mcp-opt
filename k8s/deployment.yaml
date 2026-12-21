@@ -34,6 +34,7 @@ spec:
           image: ghcr.io/schmidtdse/glen-mcp-opt:78a62cfddae97fead0e5f70e443ddf39161d29dd@sha256:744868d669417fe9d1ec19cc4bdd24f7e580514bcd6c3eb4bfcbf7558883c4ca
           imagePullPolicy: IfNotPresent
           securityContext:
+            readOnlyRootFilesystem: true
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
@@ -51,6 +52,11 @@ spec:
               value: "2GB"
             - name: DUCKDB_THREADS
               value: "2"
+            # Spill space per query, on the /tmp volume: 4 x 2GB fits its 10Gi.
+            - name: DUCKDB_TEMP_DIR
+              value: /tmp/duckdb
+            - name: DUCKDB_MAX_TEMP
+              value: "2GB"
             # Bearer tokens, one file per caller (see README, Token auth). The only caller is
             # forsys-agent, whose nginx adds its token on /api/mcp-opt.
             - name: MCP_AUTH_TOKENS_DIR
@@ -59,6 +65,9 @@ spec:
             - name: mcp-tokens
               mountPath: /etc/mcp-tokens
               readOnly: true
+            # The root filesystem is read-only; /tmp is the only writable path.
+            - name: tmp
+              mountPath: /tmp
           resources:
             requests:
               memory: 1Gi
@@ -87,3 +96,6 @@ spec:
         - name: mcp-tokens
           secret:
             secretName: glen-mcp-opt-tokens
+        - name: tmp
+          emptyDir:
+            sizeLimit: 10Gi
