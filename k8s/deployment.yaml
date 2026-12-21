@@ -51,6 +51,14 @@ spec:
               value: "2GB"
             - name: DUCKDB_THREADS
               value: "2"
+            # Bearer tokens, one file per caller (see README, Token auth). The only caller is
+            # forsys-agent, whose nginx adds its token on /api/mcp-opt.
+            - name: MCP_AUTH_TOKENS_DIR
+              value: /etc/mcp-tokens
+          volumeMounts:
+            - name: mcp-tokens
+              mountPath: /etc/mcp-tokens
+              readOnly: true
           resources:
             requests:
               memory: 1Gi
@@ -75,3 +83,7 @@ spec:
             periodSeconds: 30
             timeoutSeconds: 10
             failureThreshold: 6
+      volumes:
+        - name: mcp-tokens
+          secret:
+            secretName: glen-mcp-opt-tokens
