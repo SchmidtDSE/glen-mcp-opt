@@ -56,6 +56,7 @@ Outside the NRP cluster, set `S3_DEFAULT_ENDPOINT=s3-west.nrp-nautilus.io` for S
 | `MAX_SQL_ROWS` | `500000` | Rows per SQL source |
 | `MAX_CONCURRENT` | `4` | Solves and queries at once; more are told the server is busy |
 | `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `2GB`, `2` | Per SQL query |
+| `DUCKDB_TEMP_DIR`, `DUCKDB_MAX_TEMP` | `$TMPDIR/duckdb`, `2GB` | Where a query spills past its memory limit, and how much |
 | `MCP_AUTH_TOKENS_DIR` | unset | Directory of bearer tokens, one file per caller; unset means no auth |
 
 ## Use with GLEN
@@ -91,7 +92,7 @@ The server runs SQL and models that callers write, so it is contained in several
 - **Expressions** are parsed against a whitelist and evaluated without `eval`. Powers become floats once they are large, so they overflow instead of running for hours.
 - **Resources:** solves stop at `MAX_TIME_LIMIT`, models and sets have size limits, DuckDB has a memory limit, and at most `MAX_CONCURRENT` requests run at once per pod. HAProxy limits each client address to 10 requests a second and 20 connections.
 - **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
-- **Pod:** non-root, no privilege escalation, no capabilities and no service account token.
+- **Pod:** non-root, read-only root filesystem (only `/tmp`, an `emptyDir` capped at 10Gi, is writable), no privilege escalation, no capabilities and no service account token.
 
 ### Token auth
 
