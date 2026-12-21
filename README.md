@@ -71,9 +71,15 @@ Add the server after duckdb-mcp in the app's `layers-input.json`:
 
 ## Deploy
 
-Pushes to `main` build `ghcr.io/schmidtdse/glen-mcp-opt:main`.
+Pushes to `main` build `ghcr.io/schmidtdse/glen-mcp-opt:main` and `:<commit sha>`. The Deployment pins an image by digest, so a new build goes live only when the manifest names it. To deploy a commit, wait for its build, then put its tag and digest in [k8s/deployment.yaml](k8s/deployment.yaml):
 
 ```bash
+sha=$(git rev-parse HEAD)
+tok=$(curl -s "https://ghcr.io/token?scope=repository:schmidtdse/glen-mcp-opt:pull" | jq -r .token)
+curl -sI -H "Authorization: Bearer $tok" \
+  -H "Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json" \
+  "https://ghcr.io/v2/schmidtdse/glen-mcp-opt/manifests/$sha" | grep -i docker-content-digest
+# image: ghcr.io/schmidtdse/glen-mcp-opt:<sha>@<digest>
 kubectl apply -f k8s/
 ```
 
