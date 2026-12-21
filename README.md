@@ -95,7 +95,7 @@ The server runs SQL and models that callers write, so it is contained in several
 
 ### Token auth
 
-The server is open by default, because GLEN pages call it from the browser. To require a token, as geo-query does, create a Secret with one key per caller, mount it, and set `MCP_AUTH_TOKENS_DIR` to the mount path. Callers then send `Authorization: Bearer <token>`; `/healthz` stays open for the probes. If the directory is set but holds no tokens, the server refuses to start.
+The deployment requires a token, as geo-query does. The tokens are in the Secret `schmidtdse/glen-mcp-opt-tokens`, one key per caller, mounted at `MCP_AUTH_TOKENS_DIR`. The only caller is forsys-agent, whose nginx adds its token on `/api/mcp-opt`. Without `MCP_AUTH_TOKENS_DIR` the server is open, as it is when run locally. Callers then send `Authorization: Bearer <token>`; `/healthz` stays open for the probes. If the directory is set but holds no tokens, the server refuses to start.
 
 ```yaml
           env:
@@ -111,7 +111,7 @@ The server is open by default, because GLEN pages call it from the browser. To r
             secretName: glen-mcp-opt-tokens
 ```
 
-Turn it on only after the apps that use the server send the token from their nginx `/api/mcp` route, so it never reaches the browser.
+To add a caller, add a key to the Secret and restart the Deployment. The app should send the token from its nginx, so it never reaches the browser.
 
 ## Evaluate
 
