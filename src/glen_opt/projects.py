@@ -28,6 +28,7 @@ import duckdb
 from . import data
 from .expr import Affine
 from .model import Model, Row, Var
+from .messages import heuristic_message
 
 METHODS = ("greedy", "highs", "compare")
 SHAPES = ("ring", "grown")
@@ -327,6 +328,10 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
             | ({"cost": round(c["cost"][i], 2)} if c["has_cost"] else {})
             | ({"units": len(c["cells"][i]), "cells": c["cells"][i]} if c["cells"] is not None else {})
             for rank, i in enumerate(picked, 1)]
+        if solver == "greedy" and r["status"] == "feasible" and "gap" in r:
+            res["message"] = heuristic_message(
+                r["gap"], "max", "The comparison gives the real shortfall." if method == "compare"
+                else "Run method='compare' to measure it.")
         out[solver] = res
     if method == "compare" and len(chosen) == 2:
         g, h = out["greedy"]["objective"], out["highs"]["objective"]
