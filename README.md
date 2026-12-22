@@ -57,6 +57,7 @@ Outside the NRP cluster, set `S3_DEFAULT_ENDPOINT=s3-west.nrp-nautilus.io` for S
 | `MAX_CONCURRENT` | `4` | Solves and queries at once; more are told the server is busy |
 | `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `2GB`, `2` | Per SQL query |
 | `DUCKDB_TEMP_DIR`, `DUCKDB_MAX_TEMP` | `$TMPDIR/duckdb`, `2GB` | Where a query spills past its memory limit, and how much |
+| `PLAN_OUTPUT_S3` | unset | Where `plan_projects` writes each plan's cells, returning a `draw_sql` that maps them; unset means no file |
 | `MCP_AUTH_TOKENS_DIR` | unset | Directory of bearer tokens, one file per caller; unset means no auth |
 
 ## Use with GLEN
@@ -91,6 +92,7 @@ The server runs SQL and models that callers write, so it is contained in several
 - **SQL** is one read-only SELECT per source, run in an in-memory DuckDB with its configuration locked. It may read only `s3://` paths, all from the configured endpoint: no local files and no http(s) URLs, so a caller cannot make the server fetch an address of their choosing.
 - **Expressions** are parsed against a whitelist and evaluated without `eval`. Powers become floats once they are large, so they overflow instead of running for hours.
 - **Resources:** solves stop at `MAX_TIME_LIMIT`, models and sets have size limits, DuckDB has a memory limit, and at most `MAX_CONCURRENT` requests run at once per pod. HAProxy limits each client address to 10 requests a second and 20 connections.
+- **Writes:** with `PLAN_OUTPUT_S3` set, `plan_projects` writes each plan's cells, and nothing else, as one parquet file to `public-output`, which accepts anonymous writes and deletes objects after 30 days. The write uses a DuckDB connection of its own; callers' SQL still cannot write anywhere.
 - **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy and the pods of named apps that call the Service in-cluster, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
 - **Pod:** non-root, read-only root filesystem (only `/tmp`, an `emptyDir` capped at 10Gi, is writable), no privilege escalation, no capabilities and no service account token.
 

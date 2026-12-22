@@ -25,7 +25,7 @@ import time
 
 import duckdb
 
-from . import data
+from . import data, draw
 from .expr import Affine
 from .model import Model, Row, Var
 from .messages import heuristic_message
@@ -328,6 +328,9 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
             | ({"cost": round(c["cost"][i], 2)} if c["has_cost"] else {})
             | ({"units": len(c["cells"][i]), "cells": c["cells"][i]} if c["cells"] is not None else {})
             for rank, i in enumerate(picked, 1)]
+        res.update(draw.plan_file(
+            [(rank, c["seeds"][i], c["score"][i], c["cells"][i] if c["cells"] is not None else None)
+             for rank, i in enumerate(picked, 1)], k))
         if solver == "greedy" and r["status"] == "feasible" and "gap" in r:
             res["message"] = heuristic_message(
                 r["gap"], "max", "The comparison gives the real shortfall." if method == "compare"
@@ -344,4 +347,9 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
     else:
         out["draw"] = ("Each project area is the H3 cells listed in its `cells`. Grown areas are not rings, "
                        "so h3_grid_disk(seed, k) does not draw them.")
+    if any("draw_sql" in v for v in out.values() if isinstance(v, dict)):
+        out["draw"] += (" To map a plan, pass its `draw_sql` unchanged to the data server's register_hex_tiles "
+                        "with agg='MAX', and colour by `proj` (the area's rank). It returns a row per cell with "
+                        "`h0`, `proj` and the area's `score`, and can be joined to other hex data on the cell "
+                        "and h0. The file is kept for 30 days.")
     return out
