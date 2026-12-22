@@ -60,9 +60,9 @@ def test_compactness_keeps_areas_round():
     # Without it, the best area follows the line of high scores (above). With a strong weight a far
     # unit is never worth a near one: an area is its seed's 1-ring where the grid holds one, and on
     # the grid's edge it takes the nearest units it can.
-    loose = plan_projects_sync(UNITS, n=3, shape="grown", area_units=7)
+    loose = plan_projects_sync(UNITS, n=3, shape="grown", area_units=7, compactness=0)
     tight = plan_projects_sync(UNITS, n=3, shape="grown", area_units=7, compactness=10)
-    assert tight["candidates"]["compactness"] == 10 and "compactness" not in loose["candidates"]
+    assert tight["candidates"]["compactness"] == 10 and loose["candidates"]["compactness"] == 0
     for p in tight["greedy"]["projects"]:
         d = sorted(r[0] for r in _sql(f"SELECT h3_grid_distance('{p['seed']}'::VARCHAR, c) FROM unnest({p['cells']}) t(c)"))
         inside = _sql(f"SELECT h3_grid_distance('{p['seed']}'::VARCHAR, h3_h3_to_string({CENTER}))")[0][0] <= 3
@@ -73,10 +73,11 @@ def test_compactness_keeps_areas_round():
     assert best["score"] > tight["greedy"]["projects"][0]["score"]
 
 
-def test_compactness_zero_is_unchanged():
+def test_compactness_defaults_to_half():
     a = plan_projects_sync(UNITS, n=4, k=1, shape="grown")
-    b = plan_projects_sync(UNITS, n=4, k=1, shape="grown", compactness=0)
-    assert a["greedy"]["projects"] == b["greedy"]["projects"]
+    b = plan_projects_sync(UNITS, n=4, k=1, shape="grown", compactness=0.5)
+    assert a["candidates"]["compactness"] == 0.5 and a["greedy"]["projects"] == b["greedy"]["projects"]
+    assert "compactness" not in plan_projects_sync(UNITS, n=2, k=1)["candidates"]  # rings have none
 
 
 def test_max_acres_and_max_cost():

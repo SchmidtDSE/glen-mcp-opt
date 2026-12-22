@@ -72,3 +72,15 @@ def test_no_candidates():
     sql = f"SELECT unnest(h3_grid_disk({CENTER}, 1)) AS cell, 1.0 AS score"
     r = plan_projects_sync(sql, n=2, k=2)
     assert r["ok"] and r["candidates"]["candidates"] == 0 and "smaller k" in r["message"]
+
+
+def test_cell_column_named_by_resolution():
+    as_h8 = f"SELECT cell AS h8, h3_cell_to_parent(cell, 0) AS h0, score FROM ({UNITS})"
+    a = plan_projects_sync(UNITS, n=2, k=1)
+    b = plan_projects_sync(as_h8, n=2, k=1)
+    assert b["ok"] and a["greedy"]["projects"] == b["greedy"]["projects"]
+
+
+def test_missing_cell_column():
+    r = plan_projects_sync(f"SELECT cell AS c, score FROM ({UNITS})", n=2, k=1)
+    assert not r["ok"] and "h<resolution>" in r["errors"][0]["message"]

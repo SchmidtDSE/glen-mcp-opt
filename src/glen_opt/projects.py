@@ -20,6 +20,7 @@ Building the candidates here keeps tens of thousands of rows out of the conversa
 from __future__ import annotations
 
 import heapq
+import re
 import math
 import time
 
@@ -34,6 +35,7 @@ METHODS = ("greedy", "highs", "compare")
 SHAPES = ("ring", "grown")
 MAX_AREA_UNITS = 500
 MAX_COMPACTNESS = 10.0
+DEFAULT_COMPACTNESS = 0.5  # for grown areas; see the guide for the Tahoe numbers behind it
 MAX_GROWTH_STEPS = 20_000_000
 MAX_K = 5
 MAX_PROJECTS = 1000
@@ -62,10 +64,15 @@ def candidates(units_sql: str, k: int, shape: str = "ring", area_units: int | No
         except duckdb.Error as e:
             raise ProjectError(f"SQL error: {str(e).splitlines()[0][:300]}") from None
         types = {c: str(t) for c, t in zip(rel.columns, rel.types)}
-        for need in ("cell", "score"):
-            if need not in types:
-                raise ProjectError(f"units_sql must return a column named '{need}'; it returned {sorted(types)}")
-        cell = "h3_string_to_h3(cell)" if types["cell"] == "VARCHAR" else "CAST(cell AS UBIGINT)"
+        # The H3 column is `cell`, or else the finest `h<res>` column, so a query in the lab's hex
+        # layout (h0 for the partition, h8 for the unit) can be passed as it is.
+        res_cols = sorted((int(c[1:]), c) for c in types if re.fullmatch(r"h(1[0-5]|[1-9])", c))
+        cell_col = "cell" if "cell" in types else (res_cols[-1][1] if res_cols else None)
+        if cell_col is None or "score" not in types:
+            raise ProjectError("units_sql must return a column named 'score' and the H3 cell as 'cell' or "
+                               f"h<resolution> (such as h8); it returned {sorted(types)}")
+        cell = (f'h3_string_to_h3("{cell_col}")' if types[cell_col] == "VARCHAR"
+                else f'CAST("{cell_col}" AS UBIGINT)')
         eligible = "COALESCE(eligible, false)" if "eligible" in types else "true"
         has_cost = "cost" in types
         cost = "CAST(cost AS DOUBLE)" if has_cost else "0.0"
@@ -189,7 +196,7 @@ def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float
     shared = [(c, held) for c, held in sorted(holders.items()) if len(held) > 1]
     sizes = [len(a) for a in cells]
     stats = {"area_units_limit": area_units, "max_acres": max_acres, "max_cost": max_cost,
-             "compactness": compactness or None,
+             "compactness": compactness,
              "units_per_area": [min(sizes), max(sizes)] if sizes else None,
              "seeds_stopped_short": dropped, "duplicate_areas": duplicates}
     stats["shared_units"] = len(shared)
@@ -299,7 +306,8 @@ def packing_model(c: dict, n: int, budget: float | None) -> Model:
 
 def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
          time_limit: float = 60, solve=None, shape: str = "ring", area_units: int | None = None,
-         max_acres: float | None = None, max_cost: float | None = None, compactness: float = 0.0) -> dict:
+         max_acres: float | None = None, max_cost: float | None = None,
+         compactness: float | None = None) -> dict:
     if method not in METHODS:
         raise ProjectError(f"method must be one of {', '.join(METHODS)}")
     if shape not in SHAPES:
@@ -309,7 +317,7 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
     if not 1 <= n <= MAX_PROJECTS:
         raise ProjectError(f"n must be between 1 and {MAX_PROJECTS}")
     if shape == "ring":
-        if area_units is not None or max_acres is not None or max_cost is not None or compactness:
+        if area_units is not None or max_acres is not None or max_cost is not None or compactness is not None:
             raise ProjectError("area_units, max_acres, max_cost and compactness apply only to shape='grown'; "
                                "ring areas are sized by k")
     else:
@@ -321,6 +329,8 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
             raise ProjectError("max_acres must be positive")
         if max_cost is not None and max_cost < 0:
             raise ProjectError("max_cost must not be negative")
+        if compactness is None:
+            compactness = DEFAULT_COMPACTNESS
         if not 0 <= compactness <= MAX_COMPACTNESS:
             raise ProjectError(f"compactness must be between 0 and {MAX_COMPACTNESS:g}")
     c = candidates(units_sql, k, shape, area_units, max_acres, max_cost, compactness)
