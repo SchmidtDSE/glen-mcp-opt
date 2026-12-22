@@ -30,6 +30,8 @@ def test_compare_reports_both():
     cmp = r["comparison"]
     assert cmp["best_total"] >= cmp["greedy_total"]
     assert 0 <= cmp["areas_in_both"] <= 5
+    if r["greedy"]["status"] == "feasible":
+        assert "comparison gives the real shortfall" in r["greedy"]["message"]
 
 
 def test_string_cells_match_integer_cells():

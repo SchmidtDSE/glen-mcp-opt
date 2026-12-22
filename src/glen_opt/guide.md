@@ -118,7 +118,7 @@ Two patches of radius `k` overlap exactly when their centers are at most `2k` st
 
 Solvers for this model:
 
-- `solver: "greedy"` is the rule ForSys and Planscape use: the best area, then the best area that does not overlap those already chosen, and so on. It is fast and easy to explain, but not optimal. Its result has status `feasible` and a bound from the LP relaxation, which is loose for this formulation.
+- `solver: "greedy"` is the rule ForSys and Planscape use: the best area, then the best area that does not overlap those already chosen, and so on. It is fast and easy to explain, but not optimal. Its result has status `feasible` and a bound from the LP relaxation, which is loose for this formulation: its `gap` is a worst case, often several times the real shortfall. To tell the user how far greedy falls short, solve exactly as well (`method='compare'` in `plan_projects`) rather than quoting the gap.
 - `solver: "highs"` (the default) finds the best set. On national-forest instances with 1,000–3,000 candidates it took 0.2–11 s.
 - When the user asks how good the ForSys answer is, solve both and compare totals and the areas chosen. In tests greedy was within about 1% for up to 20 areas and 3–8% short when 50–100 areas filled the landscape.
 
@@ -132,7 +132,7 @@ Multiple objectives: optimize one and cap the others as constraints (ε-constrai
 | `time_limit` | Best found so far; `gap` = how far from the best possible (0.02 = within 2%) |
 | `infeasible` | Constraints conflict; `conflicting_constraints` lists a conflicting set when available |
 | `unbounded` | A constraint or bound is missing |
-| `feasible` | A heuristic solver's answer (e.g. `greedy`): valid but not proven best; `gap` bounds how far from the best |
+| `feasible` | A heuristic solver's answer (e.g. `greedy`): valid but not proven best; `gap` is a worst case from the LP bound, and the real shortfall is often much smaller |
 | `unsupported` | No available solver handles the model class |
 
 - `binding_constraints`: limits that hold the solution back. For LPs, `dual` = change in objective per unit increase of the constraint's right-hand side.

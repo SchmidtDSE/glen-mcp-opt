@@ -14,6 +14,7 @@ from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import PlainTextResponse
 
 from . import auth, projects, solvers
+from .messages import heuristic_message
 from .model import Model, ModelErrors, build, eval_reports
 
 MAX_TIME_LIMIT = float(os.environ.get("MAX_TIME_LIMIT", 300))
@@ -89,8 +90,7 @@ def _status_message(status: str, gap, has_solution: bool, sense) -> str:
         return "Stopped at the time limit; the solution may not be optimal."
     if status == "feasible":
         if gap is not None:
-            return (f"Heuristic solution, not proven optimal: at most {gap:.2%} below the best possible "
-                    "objective (the LP bound).")
+            return heuristic_message(gap, sense, "Solve with solver 'highs' to measure it.")
         return "Heuristic solution, not proven optimal."
     if status == "infeasible":
         return "No solution satisfies all constraints."

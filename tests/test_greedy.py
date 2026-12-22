@@ -58,3 +58,9 @@ def test_greedy_rejects_non_packing():
     for spec in cases:
         r = solve(spec, solver="greedy")
         assert r["status"] == "error" and "packing" in r["solver_message"]
+
+
+def test_greedy_gap_is_stated_as_worst_case():
+    r = solve(AREAS, solver="greedy")
+    assert "at most" in r["message"] and "below" in r["message"]
+    assert "worst case" in r["message"] and "solver 'highs'" in r["message"]
