@@ -31,7 +31,7 @@ spec:
       containers:
         - name: server
           # Pinned by digest; the tag is the commit it was built from. See README, Deploy.
-          image: ghcr.io/schmidtdse/glen-mcp-opt:cbded074352ce758a3c9d18f2ad7c6858244c60b@sha256:da4b0137af51b31cf73bce52710dd70506624245d56693c964ecd7d991161c1a
+          image: ghcr.io/schmidtdse/glen-mcp-opt:37aa81282cf535d4b8bb66880a196b5a6107fb86@sha256:9d65d76a719a5bd52ed6f6e6e540e240439013c033dd005f60775360b914bcbb
           imagePullPolicy: IfNotPresent
           securityContext:
             readOnlyRootFilesystem: true
