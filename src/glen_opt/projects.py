@@ -33,6 +33,7 @@ from .messages import heuristic_message
 METHODS = ("greedy", "highs", "compare")
 SHAPES = ("ring", "grown")
 MAX_AREA_UNITS = 500
+MAX_COMPACTNESS = 10.0
 MAX_GROWTH_STEPS = 20_000_000
 MAX_K = 5
 MAX_PROJECTS = 1000
@@ -49,7 +50,7 @@ def ring_size(k: int) -> int:
 
 
 def candidates(units_sql: str, k: int, shape: str = "ring", area_units: int | None = None,
-               max_acres: float | None = None, max_cost: float | None = None) -> dict:
+               max_acres: float | None = None, max_cost: float | None = None, compactness: float = 0.0) -> dict:
     """Run the units query and build candidate areas and their overlapping pairs."""
     con = data._connect()
     try:
@@ -93,7 +94,7 @@ def candidates(units_sql: str, k: int, shape: str = "ring", area_units: int | No
         if shape == "ring":
             built = _rings(con, k)
         else:
-            built = _grown(con, area_units, max_acres, max_cost)
+            built = _grown(con, area_units, max_acres, max_cost, compactness)
         rows, pairs = built["rows"], built["pairs"]
     finally:
         con.close()
@@ -141,7 +142,8 @@ def _rings(con, k: int) -> dict:
     return {"rows": rows, "pairs": pairs, "stats": {"k": k, "units_per_area": size}}
 
 
-def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float | None) -> dict:
+def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float | None,
+           compactness: float = 0.0) -> dict:
     """Candidates grown best-first from every eligible seed; overlap from shared units."""
     units = con.execute("""
         SELECT cell, score, COALESCE(cost, 0.0), h3_cell_area(cell, 'km^2') * 247.105 AS acres,
@@ -161,7 +163,7 @@ def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float
     seen: set[frozenset] = set()
     rows, cells, dropped, duplicates = [], [], 0, 0
     for seed in info:
-        area = _grow(seed, info, nbrs, cap_units, max_acres, max_cost)
+        area = _grow(seed, info, nbrs, cap_units, max_acres, max_cost, compactness)
         if area is None:
             dropped += 1
             continue
@@ -187,6 +189,7 @@ def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float
     shared = [(c, held) for c, held in sorted(holders.items()) if len(held) > 1]
     sizes = [len(a) for a in cells]
     stats = {"area_units_limit": area_units, "max_acres": max_acres, "max_cost": max_cost,
+             "compactness": compactness or None,
              "units_per_area": [min(sizes), max(sizes)] if sizes else None,
              "seeds_stopped_short": dropped, "duplicate_areas": duplicates}
     stats["shared_units"] = len(shared)
@@ -194,17 +197,37 @@ def _grown(con, area_units: int | None, max_acres: float | None, max_cost: float
             "stats": {k: v for k, v in stats.items() if v is not None}}
 
 
-def _grow(seed, info, nbrs, cap_units, max_acres, max_cost):
-    """Grow one area from seed: add the highest-scoring eligible neighbour that fits, until a limit binds.
+def _grow(seed, info, nbrs, cap_units, max_acres, max_cost, compactness=0.0):
+    """Grow one area from seed: add the highest-priority eligible neighbour that fits, until a limit binds.
+
+    A unit's priority is its score, discounted by its distance from the seed when compactness w > 0:
+    score / (1 + d)^w, with d in cell spacings (score * (1 + d)^w for a negative score, so a far
+    unit is always worth less). With w = 0 areas follow the best ground wherever it leads, and can
+    snake along a ridge of high scores; larger w keeps them closer to the seed, toward a ring.
+    Patchmax weights distance from the seed for the same reason; this form is our own.
 
     Returns the area's units, or None when it runs out of neighbours before any limit binds.
     Ties go to the lower cell index, so results do not depend on input order.
     """
     score, cost, acres = info[seed][0], info[seed][1], info[seed][2]
+    if compactness:
+        lat0, lng0 = math.radians(info[seed][3]), math.radians(info[seed][4])
+        # Distance between neighbouring cell centres: a hexagon of this area, edge to edge.
+        spacing = math.sqrt(2 * (acres / 247.105) / math.sqrt(3))
+
+        def priority(c):
+            lat, lng = math.radians(info[c][3]), math.radians(info[c][4])
+            h = math.sin((lat - lat0) / 2) ** 2 + math.cos(lat0) * math.cos(lat) * math.sin((lng - lng0) / 2) ** 2
+            f = (1 + 2 * 6371.0088 * math.asin(math.sqrt(h)) / spacing) ** compactness
+            s = info[c][0]
+            return -(s / f if s >= 0 else s * f)
+    else:
+        def priority(c):
+            return -info[c][0]
     if (max_acres is not None and acres > max_acres) or (max_cost is not None and cost > max_cost):
         return None
     area = {seed}
-    frontier = [(-info[n][0], n) for n in nbrs[seed]]
+    frontier = [(priority(n), n) for n in nbrs[seed]]
     heapq.heapify(frontier)
     queued = set(nbrs[seed]) | {seed}
     limited = False
@@ -224,7 +247,7 @@ def _grow(seed, info, nbrs, cap_units, max_acres, max_cost):
         for n in nbrs[c]:
             if n not in queued:
                 queued.add(n)
-                heapq.heappush(frontier, (-info[n][0], n))
+                heapq.heappush(frontier, (priority(n), n))
     else:
         limited = True
     return area if limited else None
@@ -276,7 +299,7 @@ def packing_model(c: dict, n: int, budget: float | None) -> Model:
 
 def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
          time_limit: float = 60, solve=None, shape: str = "ring", area_units: int | None = None,
-         max_acres: float | None = None, max_cost: float | None = None) -> dict:
+         max_acres: float | None = None, max_cost: float | None = None, compactness: float = 0.0) -> dict:
     if method not in METHODS:
         raise ProjectError(f"method must be one of {', '.join(METHODS)}")
     if shape not in SHAPES:
@@ -286,8 +309,8 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
     if not 1 <= n <= MAX_PROJECTS:
         raise ProjectError(f"n must be between 1 and {MAX_PROJECTS}")
     if shape == "ring":
-        if area_units is not None or max_acres is not None or max_cost is not None:
-            raise ProjectError("area_units, max_acres and max_cost apply only to shape='grown'; "
+        if area_units is not None or max_acres is not None or max_cost is not None or compactness:
+            raise ProjectError("area_units, max_acres, max_cost and compactness apply only to shape='grown'; "
                                "ring areas are sized by k")
     else:
         if area_units is None and max_acres is None:
@@ -298,7 +321,9 @@ def plan(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: flo
             raise ProjectError("max_acres must be positive")
         if max_cost is not None and max_cost < 0:
             raise ProjectError("max_cost must not be negative")
-    c = candidates(units_sql, k, shape, area_units, max_acres, max_cost)
+        if not 0 <= compactness <= MAX_COMPACTNESS:
+            raise ProjectError(f"compactness must be between 0 and {MAX_COMPACTNESS:g}")
+    c = candidates(units_sql, k, shape, area_units, max_acres, max_cost, compactness)
     if budget is not None and not c["has_cost"]:
         raise ProjectError("a budget needs a 'cost' column in units_sql")
     if max_cost is not None and not c["has_cost"]:
