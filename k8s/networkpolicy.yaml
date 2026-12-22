@@ -1,7 +1,11 @@
 # Containment for glen-mcp-opt, which runs caller-supplied SQL and models.
 #
-# Ingress: only HAProxy (the public ingress), on the server port. GLEN pages call
-# https://glen-opt.nrp-nautilus.io/mcp from the browser, so that is the only way in.
+# Ingress, on the server port: HAProxy (the public ingress), and the pods of apps
+# whose nginx calls the Service in-cluster with the app's token. An app's visitors
+# all reach HAProxy from the app pod's one address, so through the public host they
+# would share its per-address rate limit (issue #12). In-cluster, the app's nginx
+# limits each visitor and MAX_CONCURRENT limits the server. Callers:
+#   biodiversity/us-wildfire  http://glen-mcp-opt.schmidtdse.svc.cluster.local:8000/mcp
 # Egress: cluster DNS, and http(s) to public addresses. Port 80 is for the internal
 # RGW (rook-ceph-rgw-nautiluss3.rook), where NRP Ceph is read: its pods use
 # hostNetwork, so after the Service address is translated the traffic goes to public
@@ -28,6 +32,16 @@ spec:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: haproxy
+    ports:
+    - port: 8000
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: biodiversity
+      podSelector:
+        matchLabels:
+          app: us-wildfire
     ports:
     - port: 8000
       protocol: TCP

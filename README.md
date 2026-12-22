@@ -91,12 +91,12 @@ The server runs SQL and models that callers write, so it is contained in several
 - **SQL** is one read-only SELECT per source, run in an in-memory DuckDB with its configuration locked. It may read only `s3://` paths, all from the configured endpoint: no local files and no http(s) URLs, so a caller cannot make the server fetch an address of their choosing.
 - **Expressions** are parsed against a whitelist and evaluated without `eval`. Powers become floats once they are large, so they overflow instead of running for hours.
 - **Resources:** solves stop at `MAX_TIME_LIMIT`, models and sets have size limits, DuckDB has a memory limit, and at most `MAX_CONCURRENT` requests run at once per pod. HAProxy limits each client address to 10 requests a second and 20 connections.
-- **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
+- **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy and the pods of named apps that call the Service in-cluster, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
 - **Pod:** non-root, read-only root filesystem (only `/tmp`, an `emptyDir` capped at 10Gi, is writable), no privilege escalation, no capabilities and no service account token.
 
 ### Token auth
 
-The deployment requires a token, as geo-query does. The tokens are in the Secret `schmidtdse/glen-mcp-opt-tokens`, one key per caller, mounted at `MCP_AUTH_TOKENS_DIR`. The only caller is forsys-agent, whose nginx adds its token on `/api/mcp-opt`. Without `MCP_AUTH_TOKENS_DIR` the server is open, as it is when run locally. Callers then send `Authorization: Bearer <token>`; `/healthz` stays open for the probes. If the directory is set but holds no tokens, the server refuses to start.
+The deployment requires a token, as geo-query does. The tokens are in the Secret `schmidtdse/glen-mcp-opt-tokens`, one key per caller, mounted at `MCP_AUTH_TOKENS_DIR`. The only caller is us-wildfire (formerly forsys-agent, whose name its token keeps), whose nginx adds its token on `/api/mcp-opt`. Without `MCP_AUTH_TOKENS_DIR` the server is open, as it is when run locally. Callers then send `Authorization: Bearer <token>`; `/healthz` stays open for the probes. If the directory is set but holds no tokens, the server refuses to start.
 
 ```yaml
           env:
@@ -113,6 +113,8 @@ The deployment requires a token, as geo-query does. The tokens are in the Secret
 ```
 
 To add a caller, add a key to the Secret and restart the Deployment. The app should send the token from its nginx, so it never reaches the browser.
+
+An app's nginx should call the Service in-cluster, `http://glen-mcp-opt.schmidtdse.svc.cluster.local:8000/mcp`, not the public host. Through HAProxy every visitor of the app arrives from the app pod's one address and shares its limit of 10 requests a second, and each page makes about four requests when it connects, so a few pages loaded at once are refused with 429 (#12). Admit the app's pods with a rule in [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) naming its namespace and `app` label; NRP drops traffic between namespaces otherwise. The app's nginx then limits each visitor, and `MAX_CONCURRENT` limits the server.
 
 ## Evaluate
 
