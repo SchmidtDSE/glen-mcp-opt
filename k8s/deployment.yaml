@@ -58,7 +58,7 @@ spec:
             - name: DUCKDB_MAX_TEMP
               value: "2GB"
             # Bearer tokens, one file per caller (see README, Token auth). The only caller is
-            # forsys-agent, whose nginx adds its token on /api/mcp-opt.
+            # us-wildfire (token forsys-agent), whose nginx adds it on /api/mcp-opt.
             - name: MCP_AUTH_TOKENS_DIR
               value: /etc/mcp-tokens
           volumeMounts:
