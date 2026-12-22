@@ -56,6 +56,30 @@ def test_grown_areas_are_connected_and_disjoint():
     assert r["comparison"]["best_total"] >= r["comparison"]["greedy_total"]
 
 
+def test_compactness_keeps_areas_round():
+    # Without it, the best area follows the line of high scores (above). With a strong weight a far
+    # unit is never worth a near one: an area is its seed's 1-ring where the grid holds one, and on
+    # the grid's edge it takes the nearest units it can.
+    loose = plan_projects_sync(UNITS, n=3, shape="grown", area_units=7, compactness=0)
+    tight = plan_projects_sync(UNITS, n=3, shape="grown", area_units=7, compactness=10)
+    assert tight["candidates"]["compactness"] == 10 and loose["candidates"]["compactness"] == 0
+    for p in tight["greedy"]["projects"]:
+        d = sorted(r[0] for r in _sql(f"SELECT h3_grid_distance('{p['seed']}'::VARCHAR, c) FROM unnest({p['cells']}) t(c)"))
+        inside = _sql(f"SELECT h3_grid_distance('{p['seed']}'::VARCHAR, h3_h3_to_string({CENTER}))")[0][0] <= 3
+        assert d == ([0] + [1] * 6 if inside else [0, 1, 1, 1, 1, 2, 2])
+    best = loose["greedy"]["projects"][0]
+    ring = {row[0] for row in _sql(f"SELECT unnest(h3_grid_disk('{best['seed']}'::VARCHAR, 1))")}
+    assert set(best["cells"]) != ring  # the loose area follows the line
+    assert best["score"] > tight["greedy"]["projects"][0]["score"]
+
+
+def test_compactness_defaults_to_half():
+    a = plan_projects_sync(UNITS, n=4, k=1, shape="grown")
+    b = plan_projects_sync(UNITS, n=4, k=1, shape="grown", compactness=0.5)
+    assert a["candidates"]["compactness"] == 0.5 and a["greedy"]["projects"] == b["greedy"]["projects"]
+    assert "compactness" not in plan_projects_sync(UNITS, n=2, k=1)["candidates"]  # rings have none
+
+
 def test_max_acres_and_max_cost():
     acres = plan_projects_sync(UNITS, n=3, shape="grown", max_acres=700)
     # A res-8 cell is about 182 acres, so 3 fit under 700.
@@ -81,6 +105,9 @@ def test_seeds_that_cannot_reach_the_limit_are_dropped():
     ({"shape": "grown", "area_units": 0}, "area_units must be"),
     ({"shape": "grown", "max_acres": -1}, "max_acres must be"),
     ({"shape": "grown", "max_cost": 3}, "needs a 'cost' column"),
+    ({"compactness": 1}, "only to shape='grown'"),
+    ({"shape": "grown", "compactness": 11}, "compactness must be"),
+    ({"shape": "grown", "compactness": -1}, "compactness must be"),
 ])
 def test_grown_errors(kwargs, fragment):
     r = plan_projects_sync(UNITS, **{"n": 2, **kwargs})

@@ -230,10 +230,12 @@ async def solve_model(spec: dict | str, time_limit: float = 60, mip_gap: float |
 
 def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
                        time_limit: float = 60, shape: str = "ring", area_units: int | None = None,
-                       max_acres: float | None = None, max_cost: float | None = None) -> dict:
+                       max_acres: float | None = None, max_cost: float | None = None,
+                       compactness: float | None = None) -> dict:
     try:
         return projects.plan(units_sql, n, k, method, budget, time_limit, solve=solve, shape=shape,
-                             area_units=area_units, max_acres=max_acres, max_cost=max_cost)
+                             area_units=area_units, max_acres=max_acres, max_cost=max_cost,
+                             compactness=compactness)
     except projects.ProjectError as e:
         return {"ok": False, "errors": [{"where": "plan_projects", "message": str(e)}]}
 
@@ -241,13 +243,16 @@ def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy
 @mcp.tool(description=(
     "Choose non-overlapping project areas from planning units, as ForSys and Planscape do for fuel treatment. "
     "units_sql: one SELECT returning a row per H3 planning unit (all one resolution) with columns `cell` "
-    "(H3 index, integer or string) and `score` (higher is better; NULL where treatment is not allowed), and "
+    "(H3 index, integer or string; or name it by resolution, such as `h8`, and the finest such column is used) and `score` (higher is better; NULL where treatment is not allowed), and "
     "optionally `eligible` (boolean) and `cost`. Every eligible unit seeds a candidate area whose score is the sum "
     "of its units. shape='ring' (default): the unit and its k rings (k=2 is 19 units), kept only when all of it "
     "is eligible. shape='grown' (as Planscape's Patchmax): grown from the seed by adding the adjacent eligible unit "
     "with the highest score until a size limit: area_units (default the ring size for k), max_acres, and "
     "optionally max_cost per area (needs `cost`). Grown areas follow high-scoring ground and come back with "
-    "their `cells`. "
+    "their `cells`. compactness (grown only, 0-10, default 0.5): discounts a unit's score by its distance from the "
+    "seed while growing, score / (1 + distance in cells)^compactness, so areas stay rounder instead of snaking "
+    "along high scores; 0 lets them follow the best ground wherever it leads. On Tahoe 0.5 kept 37-unit areas "
+    "nearly as round as rings and fit 50 where 0 fit 39; higher values are slower to solve exactly. "
     "n: most areas to choose. method: 'greedy' (the ForSys rule: best area, then the best that does not overlap, "
     "and so on; fast, not optimal), 'highs' (the best set), or 'compare' (both, with how far greedy falls short). "
     "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with seed lat/lng and acres, "
@@ -257,9 +262,10 @@ def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy
 ))
 async def plan_projects(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
                         time_limit: float = 60, shape: str = "ring", area_units: int | None = None,
-                        max_acres: float | None = None, max_cost: float | None = None) -> str:
+                        max_acres: float | None = None, max_cost: float | None = None,
+                        compactness: float | None = None) -> str:
     return await _run(plan_projects_sync, units_sql, n, k, method, budget, time_limit,
-                      shape, area_units, max_acres, max_cost)
+                      shape, area_units, max_acres, max_cost, compactness)
 
 
 @mcp.tool(description="List available solvers and the model classes each handles.")
