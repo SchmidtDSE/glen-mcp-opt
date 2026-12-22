@@ -57,6 +57,10 @@ spec:
               value: /tmp/duckdb
             - name: DUCKDB_MAX_TEMP
               value: "2GB"
+            # plan_projects writes each plan's cells here and returns SQL that maps them. An
+            # anonymous PUT: public-output allows one and expires objects after 30 days.
+            - name: PLAN_OUTPUT_S3
+              value: s3://public-output/glen-opt/plans
             # Bearer tokens, one file per caller (see README, Token auth). The only caller is
             # us-wildfire (token forsys-agent), whose nginx adds it on /api/mcp-opt.
             - name: MCP_AUTH_TOKENS_DIR

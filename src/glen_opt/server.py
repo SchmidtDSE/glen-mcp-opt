@@ -250,7 +250,9 @@ def plan_projects_sync(units_sql: str, n: int, k: int = 2, method: str = "greedy
     "their `cells`. "
     "n: most areas to choose. method: 'greedy' (the ForSys rule: best area, then the best that does not overlap, "
     "and so on; fast, not optimal), 'highs' (the best set), or 'compare' (both, with how far greedy falls short). "
-    "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with seed lat/lng and acres. "
+    "budget: cap on total cost (needs `cost`). Returns the areas ranked by score with seed lat/lng and acres, "
+    "and, where the server stores plans, a `draw_sql` per plan to pass to the data server's register_hex_tiles "
+    "(agg='MAX', colour by `proj`) to map the areas. "
     "Build the units and scores in SQL with the data tools first; ask the user for weights and n, never invent them."
 ))
 async def plan_projects(units_sql: str, n: int, k: int = 2, method: str = "greedy", budget: float | None = None,
