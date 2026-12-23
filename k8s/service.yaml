@@ -4,8 +4,9 @@ metadata:
   name: glen-mcp-opt
   namespace: schmidtdse
 spec:
+  # The proxy, which hands solves to the server pods one at a time (proxy.yaml).
   selector:
-    app: glen-mcp-opt
+    app: glen-mcp-opt-proxy
   ports:
     - protocol: TCP
       port: 8000

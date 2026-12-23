@@ -1,0 +1,144 @@
+# One solve per pod. HAProxy sends each solve_model and plan_projects call to an idle
+# server pod, or holds it here until one is free, so a pod never runs two large solves at
+# once and each gets the pod's whole memory limit (issue #20). Other calls (check_model,
+# tools/list, the guide) go to the least busy pod. The same setup as duckdb-mcp-proxy in
+# biodiversity.
+#
+# The Service glen-mcp-opt (service.yaml), which the Ingress and us-wildfire call, selects
+# this proxy; glen-mcp-opt-pods is the headless Service that lists the server pods for it.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: glen-mcp-opt-proxy
+  namespace: schmidtdse
+data:
+  haproxy.cfg: |
+    global
+      log stdout format raw local0 info
+      maxconn 1000
+      # Room to read the tool name from a request body with a large model spec.
+      tune.bufsize 65536
+
+    defaults
+      mode http
+      log global
+      option httplog
+      timeout connect 5s
+      timeout http-request 60s
+      # A call runs at most CALL_DEADLINE (900 s); a queued one waits at most 5 minutes.
+      timeout client 16m
+      timeout server 16m
+      timeout queue 5m
+      timeout http-keep-alive 60s
+      # Drop a queued call whose client has gone, instead of solving it for nobody.
+      option abortonclose
+
+    resolvers kube
+      parse-resolv-conf
+      hold valid 5s
+      accepted_payload_size 8192
+
+    frontend mcp
+      bind :8000
+      option http-buffer-request
+      acl is_solve req.body -m reg "\"name\"[[:space:]]*:[[:space:]]*\"(solve_model|plan_projects)\""
+      use_backend solve_slots if is_solve
+      default_backend other_calls
+
+    # One solve per pod: a call goes to an idle pod, or waits here for one.
+    backend solve_slots
+      balance leastconn
+      option httpchk GET /healthz
+      default-server check inter 5s fall 1 rise 1 resolvers kube init-addr none maxconn 1
+      server-template opt 8 glen-mcp-opt-pods.schmidtdse.svc.cluster.local:8000
+
+    # Calls that do not take a solve slot.
+    backend other_calls
+      balance leastconn
+      option httpchk GET /healthz
+      default-server check inter 5s fall 1 rise 1 resolvers kube init-addr none
+      server-template opt 8 glen-mcp-opt-pods.schmidtdse.svc.cluster.local:8000
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: glen-mcp-opt-pods
+  namespace: schmidtdse
+spec:
+  clusterIP: None
+  selector:
+    app: glen-mcp-opt
+  ports:
+    - protocol: TCP
+      port: 8000
+      targetPort: 8000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: glen-mcp-opt-proxy
+  namespace: schmidtdse
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: glen-mcp-opt-proxy
+  template:
+    metadata:
+      annotations:
+        # Bump to restart the proxy after changing haproxy.cfg above.
+        glen-mcp-opt-proxy/config-rev: "1"
+      labels:
+        app: glen-mcp-opt-proxy
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsGroup: 99
+        runAsNonRoot: true
+        runAsUser: 99
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: topology.kubernetes.io/region
+                    operator: In
+                    values: ["us-west"]
+      containers:
+        - name: haproxy
+          image: docker.io/library/haproxy:3.0.31-alpine@sha256:7430e63d3052198b18a40665b59a5826bc428e8bceb0c561d82258149ef855ee
+          imagePullPolicy: IfNotPresent
+          args: ["haproxy", "-W", "-db", "-f", "/usr/local/etc/haproxy/haproxy.cfg"]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          ports:
+            - containerPort: 8000
+          readinessProbe:
+            tcpSocket:
+              port: 8000
+            periodSeconds: 5
+          livenessProbe:
+            tcpSocket:
+              port: 8000
+            initialDelaySeconds: 10
+            periodSeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /usr/local/etc/haproxy
+              readOnly: true
+      volumes:
+        - name: config
+          configMap:
+            name: glen-mcp-opt-proxy
