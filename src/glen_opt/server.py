@@ -13,7 +13,7 @@ from mcp.server.transport_security import TransportSecuritySettings
 from starlette.middleware.cors import CORSMiddleware
 from starlette.responses import PlainTextResponse
 
-from . import auth, projects, solvers
+from . import auth, isolate, projects, solvers
 from .messages import heuristic_message
 from .model import Model, ModelErrors, build, eval_reports
 
@@ -33,7 +33,8 @@ async def _run(fn, *args) -> str:
     if _slots.locked():
         return _dump(BUSY)
     async with _slots:
-        return _dump(await asyncio.to_thread(fn, *args))
+        # In a child process: its memory goes back when it ends (see isolate.py).
+        return _dump(await isolate.run(fn, *args))
 
 GUIDE = files("glen_opt").joinpath("guide.md").read_text()
 

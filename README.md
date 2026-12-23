@@ -54,7 +54,8 @@ Outside the NRP cluster, set `S3_DEFAULT_ENDPOINT=s3-west.nrp-nautilus.io` for S
 | `MAX_COLS`, `MAX_ROWS` | `500000` | Model size limits |
 | `MAX_SET` | `500000` | Members of a `range` set |
 | `MAX_SQL_ROWS` | `500000` | Rows per SQL source |
-| `MAX_CONCURRENT` | `4` | Solves and queries at once; more are told the server is busy |
+| `MAX_CONCURRENT` | `4` | Calls at once per pod; more are told the server is busy. The deployment sets 2, since its proxy sends each pod one solve |
+| `CALL_DEADLINE` | `900` | Seconds before a call's process is killed, past every `time_limit` |
 | `DUCKDB_MEMORY_LIMIT`, `DUCKDB_THREADS` | `2GB`, `2` | Per SQL query |
 | `DUCKDB_TEMP_DIR`, `DUCKDB_MAX_TEMP` | `$TMPDIR/duckdb`, `2GB` | Where a query spills past its memory limit, and how much |
 | `PLAN_OUTPUT_S3` | unset | Where `plan_projects` writes each plan's cells, returning a `draw_sql` that maps them; unset means no file |
@@ -85,6 +86,8 @@ curl -sI -H "Authorization: Bearer $tok" \
 kubectl apply -f k8s/
 ```
 
+The Service `glen-mcp-opt` points at a proxy ([k8s/proxy.yaml](k8s/proxy.yaml)), the setup of duckdb-mcp. It sends each `solve_model` and `plan_projects` call to an idle server pod, or holds it for up to 5 minutes until one is free, so each solve has a pod and its 64Gi memory limit to itself. Other calls go to the least busy pod. The number of replicas is the number of solves that run at once. Each pod requests 1Gi and idles near 100 MiB, within NRP's exemption for small requests.
+
 ## Security
 
 The server runs SQL and models that callers write, so it is contained in several layers:
@@ -92,8 +95,9 @@ The server runs SQL and models that callers write, so it is contained in several
 - **SQL** is one read-only SELECT per source, run in an in-memory DuckDB with its configuration locked. It may read only `s3://` paths, all from the configured endpoint: no local files and no http(s) URLs, so a caller cannot make the server fetch an address of their choosing.
 - **Expressions** are parsed against a whitelist and evaluated without `eval`. Powers become floats once they are large, so they overflow instead of running for hours.
 - **Resources:** solves stop at `MAX_TIME_LIMIT`, models and sets have size limits, DuckDB has a memory limit, and at most `MAX_CONCURRENT` requests run at once per pod. HAProxy limits each client address to 10 requests a second and 20 connections.
+- **Processes:** each call runs in a child process, which returns all its memory when it ends; a large HiGHS solve can grow by a gigabyte a minute (#20). The child is the kernel's first choice when the pod reaches its memory limit, so a solve that runs out of memory fails alone and the server reports it. Children fork from a server that has already imported the package, so a call starts in about 10 ms. A call still running at `CALL_DEADLINE` is killed.
 - **Writes:** with `PLAN_OUTPUT_S3` set, `plan_projects` writes each plan's cells, and nothing else, as one parquet file to `public-output`, which accepts anonymous writes and deletes objects after 30 days. The write uses a DuckDB connection of its own; callers' SQL still cannot write anywhere.
-- **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) admits only HAProxy and the pods of named apps that call the Service in-cluster, and lets the pod reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
+- **Network:** [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) lets only HAProxy and the pods of named apps that call the Service in-cluster reach the proxy, lets only the proxy reach the server pods, and lets the server pods reach only DNS and public addresses (which include NRP's internal Ceph gateway). Only `/mcp` is exposed.
 - **Pod:** non-root, read-only root filesystem (only `/tmp`, an `emptyDir` capped at 10Gi, is writable), no privilege escalation, no capabilities and no service account token.
 
 ### Token auth
@@ -116,7 +120,7 @@ The deployment requires a token, as geo-query does. The tokens are in the Secret
 
 To add a caller, add a key to the Secret and restart the Deployment. The app should send the token from its nginx, so it never reaches the browser.
 
-An app's nginx should call the Service in-cluster, `http://glen-mcp-opt.schmidtdse.svc.cluster.local:8000/mcp`, not the public host. Through HAProxy every visitor of the app arrives from the app pod's one address and shares its limit of 10 requests a second, and each page makes about four requests when it connects, so a few pages loaded at once are refused with 429 (#12). Admit the app's pods with a rule in [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) naming its namespace and `app` label; NRP drops traffic between namespaces otherwise. The app's nginx then limits each visitor, and `MAX_CONCURRENT` limits the server.
+An app's nginx should call the Service in-cluster, `http://glen-mcp-opt.schmidtdse.svc.cluster.local:8000/mcp`, not the public host. Through HAProxy every visitor of the app arrives from the app pod's one address and shares its limit of 10 requests a second, and each page makes about four requests when it connects, so a few pages loaded at once are refused with 429 (#12). Admit the app's pods with a rule in [k8s/networkpolicy.yaml](k8s/networkpolicy.yaml) naming its namespace and `app` label; NRP drops traffic between namespaces otherwise. The app's nginx then limits each visitor, and the proxy queues solves.
 
 ## Evaluate
 

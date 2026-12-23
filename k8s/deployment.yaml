@@ -4,7 +4,8 @@ metadata:
   name: glen-mcp-opt
   namespace: schmidtdse
 spec:
-  replicas: 2
+  # Each pod runs one solve at a time (proxy.yaml), so this is how many run at once.
+  replicas: 4
   selector:
     matchLabels:
       app: glen-mcp-opt
@@ -44,15 +45,19 @@ spec:
               value: "rook-ceph-rgw-nautiluss3.rook"
             - name: MAX_TIME_LIMIT
               value: "300"
-            # Solves and queries at once per pod; more are told the server is busy.
+            # Calls at once per pod: the proxy sends one solve, and check_model can run beside it.
+            # Each runs in its own process, which returns its memory when it ends (issue #20).
             - name: MAX_CONCURRENT
-              value: "4"
-            # Per query, so at most 4 x 2GB of DuckDB within the 16Gi limit.
+              value: "2"
+            # A hard stop for one call, past every time_limit; the process is killed.
+            - name: CALL_DEADLINE
+              value: "900"
+            # Per query.
             - name: DUCKDB_MEMORY_LIMIT
               value: "2GB"
             - name: DUCKDB_THREADS
               value: "2"
-            # Spill space per query, on the /tmp volume: 4 x 2GB fits its 10Gi.
+            # Spill space per query, on the /tmp volume: 2 x 2GB fits its 10Gi.
             - name: DUCKDB_TEMP_DIR
               value: /tmp/duckdb
             - name: DUCKDB_MAX_TEMP
@@ -76,8 +81,10 @@ spec:
             requests:
               memory: 1Gi
               cpu: 250m
+            # Burst: idle pods hold about 100 MiB, and a large HiGHS solve can take tens of GiB
+            # while it runs. The kernel kills the solve's process first if the limit is reached.
             limits:
-              memory: 16Gi
+              memory: 64Gi
               cpu: "8"
           ports:
             - containerPort: 8000
