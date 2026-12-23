@@ -52,11 +52,12 @@ spec:
             # A hard stop for one call, past every time_limit; the process is killed.
             - name: CALL_DEADLINE
               value: "900"
-            # Per query.
+            # Per query. A pod runs one solve at a time, so its query can use the pod's 8 cores:
+            # the Tahoe units query took 20-26 s at 2 threads and 13-19 s at 8 (issue #2).
             - name: DUCKDB_MEMORY_LIMIT
-              value: "2GB"
+              value: "8GB"
             - name: DUCKDB_THREADS
-              value: "2"
+              value: "8"
             # Spill space per query, on the /tmp volume: 2 x 2GB fits its 10Gi.
             - name: DUCKDB_TEMP_DIR
               value: /tmp/duckdb
